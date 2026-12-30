@@ -1,0 +1,123 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap');
+@import "tailwindcss";
+
+:root {
+  --color-brand-primary: #172554;
+  --color-brand-primary-hover: #0f1a3d;
+  --color-brand-primary-subdued: #eff6ff;
+  --color-brand-primary-emphasis: #1e3a8a;
+
+  --color-brand-secondary: #334155;
+  --color-brand-secondary-hover: #1e293b;
+  --color-brand-secondary-subdued: #f1f5f9;
+
+  --color-brand-accent: #2563eb;
+  --color-brand-accent-hover: #1d4ed8;
+  --color-brand-accent-subdued: #eff6ff;
+
+  --color-canvas-base: #f8fafc;
+  --color-surface-elevated: #ffffff;
+  --color-surface-subtle: #f1f5f9;
+  --color-surface-overlay: rgba(15, 23, 42, 0.5);
+
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #334155;
+  --color-text-muted: #64748b;
+  --color-text-inverted: #ffffff;
+  --color-text-inverted-muted: #cbd5e1;
+
+  --color-border-default: #e2e8f0;
+  --color-border-subtle: #f1f5f9;
+  --color-border-emphasis: #cbd5e1;
+
+  --color-status-success: #15803d;
+  --color-status-success-subdued: #f0fdf4;
+  --color-status-warning: #b45309;
+  --color-status-warning-subdued: #fffbeb;
+  --color-status-danger: #dc2626;
+  --color-status-danger-subdued: #fef2f2;
+  --color-status-info: #1d4ed8;
+  --color-status-info-subdued: #eff6ff;
+  --color-status-neutral: #475569;
+  --color-status-neutral-subdued: #f1f5f9;
+
+  --font-sans: "Poppins", sans-serif;
+  --font-heading: "Poppins", sans-serif;
+}
+
+@theme inline {
+  --color-brand-primary: var(--color-brand-primary);
+  --color-brand-primary-hover: var(--color-brand-primary-hover);
+  --color-brand-primary-subdued: var(--color-brand-primary-subdued);
+  --color-brand-primary-emphasis: var(--color-brand-primary-emphasis);
+
+  --color-brand-secondary: var(--color-brand-secondary);
+  --color-brand-secondary-hover: var(--color-brand-secondary-hover);
+  --color-brand-secondary-subdued: var(--color-brand-secondary-subdued);
+
+  --color-brand-accent: var(--color-brand-accent);
+  --color-brand-accent-hover: var(--color-brand-accent-hover);
+  --color-brand-accent-subdued: var(--color-brand-accent-subdued);
+
+  --color-canvas-base: var(--color-canvas-base);
+  --color-surface-elevated: var(--color-surface-elevated);
+  --color-surface-subtle: var(--color-surface-subtle);
+  --color-surface-overlay: var(--color-surface-overlay);
+
+  --color-text-primary: var(--color-text-primary);
+  --color-text-secondary: var(--color-text-secondary);
+  --color-text-muted: var(--color-text-muted);
+  --color-text-inverted: var(--color-text-inverted);
+  --color-text-inverted-muted: var(--color-text-inverted-muted);
+
+  --color-border-default: var(--color-border-default);
+  --color-border-subtle: var(--color-border-subtle);
+  --color-border-emphasis: var(--color-border-emphasis);
+
+  --color-status-success: var(--color-status-success);
+  --color-status-success-subdued: var(--color-status-success-subdued);
+  --color-status-warning: var(--color-status-warning);
+  --color-status-warning-subdued: var(--color-status-warning-subdued);
+  --color-status-danger: var(--color-status-danger);
+  --color-status-danger-subdued: var(--color-status-danger-subdued);
+  --color-status-info: var(--color-status-info);
+  --color-status-info-subdued: var(--color-status-info-subdued);
+  --color-status-neutral: var(--color-status-neutral);
+  --color-status-neutral-subdued: var(--color-status-neutral-subdued);
+
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-heading);
+}
+
+html,
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-canvas-base);
+  color: var(--color-text-primary);
+  scroll-behavior: smooth;
+}
+
+.page-title {
+  @apply text-2xl sm:text-3xl font-semibold text-text-primary leading-tight tracking-tight;
+}
+
+.page-description {
+  @apply text-sm sm:text-base font-normal text-text-muted mt-1;
+}
+
+.section-title {
+  @apply text-lg sm:text-xl font-semibold text-text-primary leading-snug;
+}
+
+.section-subtitle {
+  @apply text-xs sm:text-sm font-normal text-text-muted;
+}
+
+button,
+svg {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
