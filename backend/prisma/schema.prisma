@@ -1,0 +1,194 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ==========================================
+// 1. SUPER ADMIN
+// ==========================================
+model Admin {
+  id           String  @id @default(uuid())
+  name         String
+  email        String  @unique
+  passwordHash        String    @map("password_hash")
+  isActive            Boolean   @default(true) @map("is_active")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  isLoginBlocked      Boolean   @default(false) @map("is_login_blocked")
+  loginBlockedAt      DateTime? @map("login_blocked_at") @db.Timestamptz(6)
+
+  // 7 Standard Audit Fields
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?   @map("updated_by")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by")
+
+  @@map("admins")
+}
+
+// ==========================================
+// 2. HOTEL / PROPERTY (With Full Location + Lat/Lng)
+// ==========================================
+model Hotel {
+  id       String  @id @default(uuid())
+  name     String
+  slug     String  @unique
+  phone    String?
+  email    String?
+  logoUrl  String? @map("logo_url")
+  isActive Boolean @default(true) @map("is_active")
+
+  // Location Details
+  address   String?
+  landmark  String?
+  city      String
+  state     String
+  country   String   @default("India")
+  pincode   String
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
+
+  staff           HotelStaff[]
+  rolePermissions RolePermission[]
+
+  // 7 Standard Audit Fields
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?   @map("updated_by")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by")
+
+  @@map("hotels")
+}
+
+// ==========================================
+// 3. GLOBAL ROLES (Created once: Hotel Admin, Manager, Cashier, HR)
+// ==========================================
+model Role {
+  id          String  @id @default(uuid())
+  roleName    String  @unique @map("role_name")
+  roleCode    String  @unique @map("role_code")
+  description String?
+  isSystem    Boolean @default(true) @map("is_system")
+
+  permissions RolePermission[]
+  staff       HotelStaff[]
+
+  // 7 Standard Audit Fields
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?   @map("updated_by")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by")
+
+  @@map("roles")
+}
+
+// ==========================================
+// 4. GLOBAL MODULES (Created once: dashboard, rooms, bookings, users, roles, hr, settings)
+// ==========================================
+model Module {
+  id        String @id @default(uuid())
+  moduleKey String @unique @map("module_key")
+  name      String
+
+  permissions RolePermission[]
+
+  // 7 Standard Audit Fields
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?   @map("updated_by")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by")
+
+  @@map("modules")
+}
+
+// ==========================================
+// 5. PER-HOTEL (OR GLOBAL DEFAULT) ROLE PERMISSIONS
+// ==========================================
+model RolePermission {
+  id        String  @id @default(uuid())
+  hotelId   String? @map("hotel_id")
+  roleId    String  @map("role_id")
+  moduleKey String  @map("module_key")
+
+  canRead   Boolean @default(false) @map("can_read")
+  canCreate Boolean @default(false) @map("can_create")
+  canUpdate Boolean @default(false) @map("can_update")
+  canDelete Boolean @default(false) @map("can_delete")
+
+  hotel  Hotel? @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleKey], references: [moduleKey], onDelete: Cascade)
+
+  // 7 Standard Audit Fields
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?   @map("updated_by")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by")
+
+  @@unique([hotelId, roleId, moduleKey])
+  @@map("role_permissions")
+}
+
+// ==========================================
+// 6. HOTEL STAFF (Login + Hotel + Role + HR Fields)
+// ==========================================
+model HotelStaff {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  phone        String?   @unique
+  avatarUrl    String?   @map("avatar_url")
+  passwordHash String    @map("password_hash")
+  isActive                    Boolean   @default(true) @map("is_active")
+  lastLoginAt                 DateTime? @map("last_login_at") @db.Timestamptz(6)
+  failedLoginAttempts         Int       @default(0) @map("failed_login_attempts")
+  isLoginBlocked              Boolean   @default(false) @map("is_login_blocked")
+  loginBlockedAt              DateTime? @map("login_blocked_at") @db.Timestamptz(6)
+  failedPasswordChangeAttempts Int      @default(0) @map("failed_password_change_attempts")
+  isPasswordChangeBlocked     Boolean   @default(false) @map("is_password_change_blocked")
+
+  hotelId String @map("hotel_id")
+  hotel   Hotel  @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  roleId  String @map("role_id")
+  role    Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  // HR Fields
+  employeeCode String?   @map("employee_code")
+  department   String?
+  designation  String?
+  shift        String?
+  joiningDate  DateTime? @map("joining_date") @db.Date
+  baseSalary   Decimal?  @map("base_salary") @db.Decimal(10, 2)
+
+  // 7 Standard Audit Fields
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String?   @map("created_by")
+  updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?   @map("updated_by")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy String?   @map("deleted_by")
+
+  @@unique([hotelId, employeeCode])
+  @@index([hotelId, isDeleted, createdAt])
+  @@map("hotel_staff")
+}
