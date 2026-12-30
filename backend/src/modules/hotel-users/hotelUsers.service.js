@@ -10,6 +10,7 @@ import {
 import { MESSAGES } from "../../common/constants/messages.js";
 import { deleteCloudinaryImage, uploadImageBuffer } from "../../common/utils/cloudinary.util.js";
 import { STORAGE_FOLDERS } from "../../config/storage.js";
+import { revokeAllStaffSessions } from "../../common/utils/session.util.js";
 
 const formatStaffRow = (u) => ({
   id: u.id,
@@ -29,6 +30,10 @@ const formatStaffRow = (u) => ({
   isActive: u.isActive,
   isLoginBlocked: Boolean(u.isLoginBlocked),
   failedLoginAttempts: u.failedLoginAttempts || 0,
+  lastLoginAt: u.lastLoginAt || null,
+  joiningDate: u.joiningDate || null,
+  activeSessionsCount: u._count?.sessions ?? 0,
+  isLoggedIn: (u._count?.sessions ?? 0) > 0,
   createdAt: u.createdAt,
 });
 
@@ -58,6 +63,16 @@ export const listStaff = async (hotelId, query = {}) => {
       orderBy: { createdAt: "desc" },
       include: {
         role: { select: { id: true, roleName: true, roleCode: true } },
+        _count: {
+          select: {
+            sessions: {
+              where: {
+                isActive: true,
+                expiresAt: { gt: new Date() },
+              },
+            },
+          },
+        },
       },
     }),
   ]);
@@ -194,6 +209,10 @@ export const updateStaff = async (hotelId, staffId, actorId, payload, actorRoleC
     include: { role: { select: { id: true, roleName: true, roleCode: true } } },
   });
 
+  if (payload.isActive === false && !isHotelAdmin) {
+    await revokeAllStaffSessions(staffId, { reason: "account_deactivated" });
+  }
+
   return formatStaffRow(updated);
 };
 
@@ -218,6 +237,8 @@ export const deleteStaff = async (hotelId, staffId, actorId) => {
       deletedBy: actorId,
     },
   });
+
+  await revokeAllStaffSessions(staffId, { reason: "account_deleted" });
 
   return { id: staffId };
 };
@@ -277,4 +298,210 @@ export const unblockStaff = async (hotelId, staffId, actorId) => {
   });
 
   return formatStaffRow(updated);
+};
+
+export const getStaffById = async (hotelId, staffId) => {
+  const staff = await prisma.hotelStaff.findFirst({
+    where: { id: staffId, hotelId, isDeleted: false },
+    include: {
+      role: { select: { id: true, roleName: true, roleCode: true } },
+      sessions: {
+        where: {
+          isActive: true,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { lastActiveAt: "desc" },
+        select: {
+          id: true,
+          device: true,
+          browser: true,
+          os: true,
+          ipAddress: true,
+          lastActiveAt: true,
+          expiresAt: true,
+          createdAt: true,
+        },
+      },
+    },
+  });
+
+  if (!staff) {
+    throw new NotFoundError(MESSAGES.USER.NOT_FOUND);
+  }
+
+  return {
+    ...formatStaffRow({
+      ...staff,
+      _count: { sessions: staff.sessions.length },
+    }),
+    sessions: staff.sessions,
+  };
+};
+
+export const getStaffLoginHistory = async (hotelId, staffId, query = {}) => {
+  const existing = await prisma.hotelStaff.findFirst({
+    where: { id: staffId, hotelId, isDeleted: false },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new NotFoundError(MESSAGES.USER.NOT_FOUND);
+  }
+
+  const { pageNo, pageSize, skip, take } = getPagination(query, 10, 50);
+  const statusFilter = (query.status || "").toUpperCase();
+
+  const where = {
+    hotelId,
+    staffId,
+    ...(statusFilter === "SUCCESS" || statusFilter === "FAILED" ? { status: statusFilter } : {}),
+  };
+
+  const [totalItems, items] = await Promise.all([
+    prisma.loginHistory.count({ where }),
+    prisma.loginHistory.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        identifier: true,
+        status: true,
+        failureReason: true,
+        device: true,
+        browser: true,
+        os: true,
+        ipAddress: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const meta = buildPaginationMeta(totalItems, pageNo, pageSize);
+  return {
+    items,
+    pagination: {
+      ...meta,
+      hasMore: meta.pageNo < meta.totalPages,
+    },
+  };
+};
+
+export const getHotelLoginHistory = async (hotelId, query = {}) => {
+  const { pageNo, pageSize, skip, take } = getPagination(query);
+  const search = (query.search || "").trim();
+  const statusFilter = (query.status || "").toUpperCase();
+
+  const where = {
+    hotelId,
+    ...(statusFilter === "SUCCESS" || statusFilter === "FAILED" ? { status: statusFilter } : {}),
+    ...(search
+      ? {
+          OR: [
+            { identifier: { contains: search, mode: "insensitive" } },
+            { ipAddress: { contains: search, mode: "insensitive" } },
+            { staff: { name: { contains: search, mode: "insensitive" } } },
+            { staff: { employeeCode: { contains: search, mode: "insensitive" } } },
+          ],
+        }
+      : {}),
+  };
+
+  const [totalItems, rows] = await Promise.all([
+    prisma.loginHistory.count({ where }),
+    prisma.loginHistory.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { createdAt: "desc" },
+      include: {
+        staff: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            avatarUrl: true,
+            employeeCode: true,
+            role: { select: { roleName: true } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  const items = rows.map((row) => ({
+    id: row.id,
+    identifier: row.identifier,
+    status: row.status,
+    failureReason: row.failureReason || null,
+    device: row.device || "Unknown",
+    browser: row.browser || "Unknown",
+    os: row.os || "Unknown",
+    ipAddress: row.ipAddress || "-",
+    createdAt: row.createdAt,
+    staff: row.staff
+      ? {
+          id: row.staff.id,
+          name: row.staff.name,
+          email: row.staff.email,
+          avatarUrl: row.staff.avatarUrl || null,
+          employeeCode: row.staff.employeeCode || null,
+          roleName: row.staff.role?.roleName || null,
+        }
+      : null,
+  }));
+
+  return {
+    items,
+    pagination: buildPaginationMeta(totalItems, pageNo, pageSize),
+  };
+};
+
+export const getStaffSessions = async (hotelId, staffId) => {
+  const existing = await prisma.hotelStaff.findFirst({
+    where: { id: staffId, hotelId, isDeleted: false },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new NotFoundError(MESSAGES.USER.NOT_FOUND);
+  }
+
+  return prisma.userSession.findMany({
+    where: {
+      staffId,
+      hotelId,
+      isActive: true,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { lastActiveAt: "desc" },
+    select: {
+      id: true,
+      device: true,
+      browser: true,
+      os: true,
+      ipAddress: true,
+      lastActiveAt: true,
+      expiresAt: true,
+      createdAt: true,
+    },
+  });
+};
+
+export const revokeStaffSessions = async (hotelId, staffId, actorId) => {
+  if (staffId === actorId) {
+    throw new BadRequestError("Use My Profile to manage your own active sessions");
+  }
+
+  const existing = await prisma.hotelStaff.findFirst({
+    where: { id: staffId, hotelId, isDeleted: false },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new NotFoundError(MESSAGES.USER.NOT_FOUND);
+  }
+
+  const revokedCount = await revokeAllStaffSessions(staffId, {
+    reason: "admin_revoked",
+  });
+  return { revokedCount };
 };

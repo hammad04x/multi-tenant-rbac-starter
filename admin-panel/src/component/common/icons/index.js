@@ -49,4 +49,10 @@ export {
   Clock,
   Mail,
   Phone,
+  Monitor,
+  Smartphone,
+  Tablet,
+  Globe,
+  History,
+  RefreshCw,
 } from "lucide-react";

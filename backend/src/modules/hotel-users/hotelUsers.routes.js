@@ -11,6 +11,11 @@ const router = express.Router();
 router.use(verifyHotelAdminToken);
 
 router
+  .route("/login-history")
+  .get(requirePermission("users", "canRead"), hotelUsersController.loginHistory)
+  .all(methodNotAllowed);
+
+router
   .route("/")
   .get(requirePermission("users", "canRead"), hotelUsersController.list)
   .post(
@@ -18,6 +23,21 @@ router
     validate(createStaffSchema),
     hotelUsersController.create
   )
+  .all(methodNotAllowed);
+
+router
+  .route("/:id/login-history")
+  .get(requirePermission("users", "canRead"), hotelUsersController.staffLoginHistory)
+  .all(methodNotAllowed);
+
+router
+  .route("/:id/sessions")
+  .get(requirePermission("users", "canRead"), hotelUsersController.sessions)
+  .all(methodNotAllowed);
+
+router
+  .route("/:id/revoke-sessions")
+  .post(requirePermission("users", "canUpdate"), hotelUsersController.revokeSessions)
   .all(methodNotAllowed);
 
 router
@@ -36,6 +56,7 @@ router
 
 router
   .route("/:id")
+  .get(requirePermission("users", "canRead"), hotelUsersController.detail)
   .put(
     requirePermission("users", "canUpdate"),
     validate(updateStaffSchema),

@@ -23,6 +23,13 @@ import {
 import { addSlugToBloom, checkSlugWithBloom } from "../../common/utils/bloomFilter.util.js";
 import { deleteCloudinaryImage, uploadImageBuffer } from "../../common/utils/cloudinary.util.js";
 import { STORAGE_FOLDERS } from "../../config/storage.js";
+import {
+  createStaffSession,
+  parseExpiryToDate,
+  recordLoginHistory,
+  revokeAllStaffSessions,
+} from "../../common/utils/session.util.js";
+import { buildPaginationMeta, getPagination } from "../../common/utils/pagination.util.js";
 
 const buildIdentifierWhere = (rawIdentifier) => {
   const trimmed = (rawIdentifier || "").trim();
@@ -67,7 +74,7 @@ const formatHotelStaff = (staff, permissions) => ({
   permissions,
 });
 
-const signStaffToken = (staff) =>
+const signStaffToken = (staff, sessionId = null) =>
   jwt.sign(
     {
       sub: staff.id,
@@ -75,6 +82,7 @@ const signStaffToken = (staff) =>
       hotelId: staff.hotelId,
       roleId: staff.roleId,
       role: staff.role.roleCode,
+      ...(sessionId ? { sessionId } : {}),
     },
     getJwtSecret(),
     { expiresIn: getTokenExpiry() }
@@ -114,7 +122,7 @@ export const checkHotelSlugAvailability = async (rawSlug) => {
   return checkSlugWithBloom(normalized, prisma);
 };
 
-export const signupHotelAndAdmin = async (payload) => {
+export const signupHotelAndAdmin = async (payload, meta = {}) => {
   const normalizedEmail = payload.email.trim().toLowerCase();
   const slug = slugify(payload.slug || payload.hotelName, { lower: true, strict: true }) || "hotel";
 
@@ -181,19 +189,36 @@ export const signupHotelAndAdmin = async (payload) => {
 
   await addSlugToBloom(slug);
 
+  const expiresIn = getTokenExpiry();
+  const session = await createStaffSession({
+    staffId: createdStaff.id,
+    hotelId: createdStaff.hotelId,
+    meta,
+    expiresAt: parseExpiryToDate(expiresIn),
+  });
+
+  await recordLoginHistory({
+    hotelId: createdStaff.hotelId,
+    staffId: createdStaff.id,
+    identifier: createdStaff.email,
+    status: "SUCCESS",
+    meta,
+  });
+
   const permissions = await getEffectiveRolePermissions(createdStaff.hotelId, createdStaff.roleId);
-  const token = signStaffToken(createdStaff);
+  const token = signStaffToken(createdStaff, session.id);
 
   return {
     token,
     tokenType: "Bearer",
-    expiresIn: getTokenExpiry(),
+    expiresIn,
     user: formatHotelStaff(createdStaff, permissions),
   };
 };
 
-export const loginHotelStaff = async ({ identifier, email, password }) => {
-  const where = buildIdentifierWhere(identifier ?? email);
+export const loginHotelStaff = async ({ identifier, email, password }, meta = {}) => {
+  const rawIdentifier = (identifier ?? email ?? "").trim();
+  const where = buildIdentifierWhere(rawIdentifier);
 
   const staff = await prisma.hotelStaff.findFirst({
     where,
@@ -204,10 +229,30 @@ export const loginHotelStaff = async ({ identifier, email, password }) => {
   });
 
   if (!staff || !staff.isActive || !staff.hotel || staff.hotel.isDeleted || !staff.hotel.isActive) {
+    await recordLoginHistory({
+      hotelId: staff?.hotelId || null,
+      staffId: staff?.id || null,
+      identifier: rawIdentifier,
+      status: "FAILED",
+      failureReason: !staff
+        ? "Account not found"
+        : !staff.isActive
+          ? "Staff account is inactive"
+          : "Hotel account is inactive",
+      meta,
+    });
     throw new UnauthorizedError(MESSAGES.AUTH.INVALID_CREDENTIALS);
   }
 
   if (staff.isLoginBlocked) {
+    await recordLoginHistory({
+      hotelId: staff.hotelId,
+      staffId: staff.id,
+      identifier: rawIdentifier,
+      status: "FAILED",
+      failureReason: "Account locked after 5 failed attempts",
+      meta,
+    });
     throw new UnauthorizedError(MESSAGES.AUTH.ACCOUNT_LOCKED);
   }
 
@@ -223,6 +268,17 @@ export const loginHotelStaff = async ({ identifier, email, password }) => {
         failedLoginAttempts: nextAttempts,
         ...(shouldLock ? { isLoginBlocked: true, loginBlockedAt: new Date() } : {}),
       },
+    });
+
+    await recordLoginHistory({
+      hotelId: staff.hotelId,
+      staffId: staff.id,
+      identifier: rawIdentifier,
+      status: "FAILED",
+      failureReason: shouldLock
+        ? "Account locked after 5 failed attempts"
+        : `Invalid password (${MAX_PASSWORD_ATTEMPTS - nextAttempts} attempt(s) remaining)`,
+      meta,
     });
 
     if (shouldLock) {
@@ -244,13 +300,29 @@ export const loginHotelStaff = async ({ identifier, email, password }) => {
     },
   });
 
+  const expiresIn = getTokenExpiry();
+  const session = await createStaffSession({
+    staffId: staff.id,
+    hotelId: staff.hotelId,
+    meta,
+    expiresAt: parseExpiryToDate(expiresIn),
+  });
+
+  await recordLoginHistory({
+    hotelId: staff.hotelId,
+    staffId: staff.id,
+    identifier: rawIdentifier,
+    status: "SUCCESS",
+    meta,
+  });
+
   const permissions = await getEffectiveRolePermissions(staff.hotelId, staff.roleId);
-  const token = signStaffToken(staff);
+  const token = signStaffToken(staff, session.id);
 
   return {
     token,
     tokenType: "Bearer",
-    expiresIn: getTokenExpiry(),
+    expiresIn,
     user: formatHotelStaff(staff, permissions),
   };
 };
@@ -384,6 +456,8 @@ export const resetPassword = async ({ identifier, verificationId, newPassword })
       updatedBy: staff.id,
     },
   });
+
+  await revokeAllStaffSessions(staff.id, { reason: "password_reset" });
 
   return { reset: true };
 };
@@ -708,7 +782,8 @@ export const verifyPasswordChangeOtp = async (staffId, { otp }) => {
 
 export const changeOwnPassword = async (
   staffId,
-  { mode, currentPassword, otpVerificationId, newPassword }
+  { mode, currentPassword, otpVerificationId, newPassword },
+  currentSessionId = null
 ) => {
   const staff = await prisma.hotelStaff.findFirst({
     where: { id: staffId, isDeleted: false, isActive: true },
@@ -773,5 +848,98 @@ export const changeOwnPassword = async (
     },
   });
 
+  await revokeAllStaffSessions(staff.id, {
+    exceptSessionId: currentSessionId,
+    reason: "password_changed",
+  });
+
   return { changed: true };
+};
+
+export const getMySessions = async (staffId, currentSessionId = null) => {
+  const sessions = await prisma.userSession.findMany({
+    where: {
+      staffId,
+      isActive: true,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: [{ lastActiveAt: "desc" }],
+    select: {
+      id: true,
+      device: true,
+      browser: true,
+      os: true,
+      ipAddress: true,
+      lastActiveAt: true,
+      expiresAt: true,
+      createdAt: true,
+    },
+  });
+
+  return sessions.map((s) => ({
+    ...s,
+    isCurrent: Boolean(currentSessionId && s.id === currentSessionId),
+  }));
+};
+
+export const revokeMySession = async (staffId, sessionId) => {
+  const existing = await prisma.userSession.findFirst({
+    where: { id: sessionId, staffId, isActive: true },
+    select: { id: true },
+  });
+  if (!existing) {
+    throw new BadRequestError(MESSAGES.AUTH.SESSION_NOT_FOUND);
+  }
+
+  const { revokeSessionById } = await import("../../common/utils/session.util.js");
+  await revokeSessionById(sessionId, "user_revoked");
+  return { revoked: true, sessionId };
+};
+
+export const revokeOtherMySessions = async (staffId, currentSessionId = null) => {
+  const count = await revokeAllStaffSessions(staffId, {
+    exceptSessionId: currentSessionId,
+    reason: "user_revoked_others",
+  });
+  return { revokedCount: count };
+};
+
+export const getMyLoginHistory = async (staffId, query = {}) => {
+  const { pageNo, pageSize, skip, take } = getPagination(query);
+  const statusFilter = (query.status || "").toUpperCase();
+
+  const where = {
+    staffId,
+    ...(statusFilter === "SUCCESS" || statusFilter === "FAILED" ? { status: statusFilter } : {}),
+  };
+
+  const [totalItems, items] = await Promise.all([
+    prisma.loginHistory.count({ where }),
+    prisma.loginHistory.findMany({
+      where,
+      skip,
+      take,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        identifier: true,
+        status: true,
+        failureReason: true,
+        device: true,
+        browser: true,
+        os: true,
+        ipAddress: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const meta = buildPaginationMeta(totalItems, pageNo, pageSize);
+  return {
+    items,
+    pagination: {
+      ...meta,
+      hasMore: meta.pageNo < meta.totalPages,
+    },
+  };
 };

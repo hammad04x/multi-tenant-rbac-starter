@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from "react";
-import { CheckCircle, Edit, Eye, Trash2 } from "@/component/common/icons";
-import { CommonTable, DeleteModal, DetailModal, Badge, ImagePreviewModal } from "@/component/common";
-import { deleteHotelUser, getHotelUsers, unblockHotelUser, updateHotelUser } from "@/lib/fetcher";
+import Link from "next/link";
+import { useRouter } from "next/router";
+import { CheckCircle, Edit, Eye, LogOut, Trash2 } from "@/component/common/icons";
+import { CommonTable, DeleteModal, Badge, ImagePreviewModal } from "@/component/common";
+import {
+  deleteHotelUser,
+  getHotelUsers,
+  revokeStaffSessions,
+  unblockHotelUser,
+  updateHotelUser,
+} from "@/lib/fetcher";
+import { useAuth } from "@/context/AuthContext";
 import { usePermission } from "@/hooks/usePermission";
 import { toast } from "@/lib/toast";
 import StaffUserModal from "../modals/StaffUserModal";
@@ -14,6 +23,8 @@ export default function UsersTab({
   onCloseAddUser,
   onEnsureRoles,
 }) {
+  const router = useRouter();
+  const { admin } = useAuth();
   const { canUpdate, canDelete } = usePermission("users");
 
   const [users, setUsers] = useState([]);
@@ -25,9 +36,8 @@ export default function UsersTab({
     totalPages: 1,
   });
 
-  // Edit & Detail Modals (Create is triggered from UsersTabs via addUserOpen)
+  // Edit Modal (Create is triggered from UsersTabs via addUserOpen)
   const [editingUser, setEditingUser] = useState(null);
-  const [detailUser, setDetailUser] = useState(null);
   const [previewImage, setPreviewImage] = useState(null);
 
   // Delete & Status Toggle
@@ -115,16 +125,13 @@ export default function UsersTab({
       key: "employeeCode",
       label: "Emp Code",
       render: (row) => (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setDetailUser(row);
-          }}
-          className="text-brand-accent hover:underline font-medium cursor-pointer"
+        <Link
+          href={`/admin/users/${row.id}`}
+          onClick={(e) => e.stopPropagation()}
+          className="text-brand-accent hover:underline font-medium"
         >
           {row.employeeCode || "-"}
-        </button>
+        </Link>
       ),
     },
     {
@@ -177,13 +184,6 @@ export default function UsersTab({
       key: "status",
       label: "Status",
       render: (row) => {
-        if (canUpdate && row.isLoginBlocked) {
-          list.push({
-            label: "Unblock Account",
-            icon: <CheckCircle size={14} />,
-            onClick: () => handleUnblock(row),
-          });
-        }
         const isHotelAdmin =
           row.roleCode === "hotel_admin" || row.roleName === "Hotel Admin";
         if (isHotelAdmin || !canUpdate) {
@@ -232,7 +232,7 @@ export default function UsersTab({
           {
             label: "View Details",
             icon: <Eye size={14} />,
-            onClick: () => setDetailUser(row),
+            onClick: () => router.push(`/admin/users/${row.id}`),
           },
         ];
         if (canUpdate) {
@@ -250,6 +250,27 @@ export default function UsersTab({
             label: "Unblock Account",
             icon: <CheckCircle size={14} />,
             onClick: () => handleUnblock(row),
+          });
+        }
+        if (canUpdate && row.id !== admin?.id) {
+          list.push({
+            label: "Force Logout Sessions",
+            icon: <LogOut size={14} />,
+            onClick: async () => {
+              const res = await revokeStaffSessions(row.id);
+              if (res?.error) {
+                toast.error({ title: "Failed", description: res.error.message });
+                return;
+              }
+              const count = res?.data?.data?.revokedCount ?? 0;
+              toast.success({
+                title: "Sessions Revoked",
+                description:
+                  count > 0
+                    ? `Signed out ${count} active session(s) for ${row.name}.`
+                    : `${row.name} has no active sessions.`,
+              });
+            },
           });
         }
         const isHotelAdmin =
@@ -291,35 +312,6 @@ export default function UsersTab({
           onCloseAddUser?.();
         }}
         onSaved={() => setRefreshKey((k) => k + 1)}
-      />
-
-      <DetailModal
-        isOpen={Boolean(detailUser)}
-        onClose={() => setDetailUser(null)}
-        title={detailUser?.name || "Staff Details"}
-        subtitle={detailUser?.roleName || ""}
-        avatarUrl={detailUser?.avatarUrl || null}
-        status={detailUser?.status}
-        fields={
-          detailUser
-            ? [
-                { label: "Employee Code", value: detailUser.employeeCode },
-                { label: "Email", value: detailUser.email },
-                { label: "Mobile", value: detailUser.phone },
-                { label: "Role", value: detailUser.roleName },
-                { label: "Department", value: detailUser.department },
-                { label: "Designation", value: detailUser.designation },
-                { label: "Shift", value: detailUser.shift },
-                {
-                  label: "Base Salary",
-                  value:
-                    detailUser.baseSalary !== null && detailUser.baseSalary !== undefined
-                      ? `₹${Number(detailUser.baseSalary).toLocaleString("en-IN")}`
-                      : "-",
-                },
-              ]
-            : []
-        }
       />
 
       <DeleteModal

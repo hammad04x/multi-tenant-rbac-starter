@@ -1,5 +1,6 @@
 import { sendSuccess } from "../../common/utils/response.js";
 import { MESSAGES } from "../../common/constants/messages.js";
+import { extractRequestMeta, revokeSessionById } from "../../common/utils/session.util.js";
 import * as hotelAuthService from "./hotelAuth.service.js";
 
 const COOKIE_OPTIONS = {
@@ -11,7 +12,8 @@ const COOKIE_OPTIONS = {
 
 export const signup = async (req, res, next) => {
   try {
-    const { token, ...result } = await hotelAuthService.signupHotelAndAdmin(req.body);
+    const meta = extractRequestMeta(req);
+    const { token, ...result } = await hotelAuthService.signupHotelAndAdmin(req.body, meta);
     res.cookie("hotelAdminToken", token, COOKIE_OPTIONS);
     return sendSuccess(res, result, MESSAGES.AUTH.SIGNUP_SUCCESS, 201);
   } catch (error) {
@@ -30,7 +32,8 @@ export const checkSlug = async (req, res, next) => {
 
 export const login = async (req, res, next) => {
   try {
-    const { token, ...result } = await hotelAuthService.loginHotelStaff(req.body);
+    const meta = extractRequestMeta(req);
+    const { token, ...result } = await hotelAuthService.loginHotelStaff(req.body, meta);
     res.cookie("hotelAdminToken", token, COOKIE_OPTIONS);
     return sendSuccess(res, result, MESSAGES.AUTH.LOGIN_SUCCESS);
   } catch (error) {
@@ -49,6 +52,9 @@ export const getMe = async (req, res, next) => {
 
 export const logout = async (req, res, next) => {
   try {
+    if (req.hotelUser?.sessionId) {
+      await revokeSessionById(req.hotelUser.sessionId, "user_logout");
+    }
     res.clearCookie("hotelAdminToken", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -161,8 +167,61 @@ export const verifyPasswordChangeOtp = async (req, res, next) => {
 
 export const changePassword = async (req, res, next) => {
   try {
-    const data = await hotelAuthService.changeOwnPassword(req.hotelUser.sub, req.body);
+    const data = await hotelAuthService.changeOwnPassword(
+      req.hotelUser.sub,
+      req.body,
+      req.hotelUser.sessionId || null
+    );
     return sendSuccess(res, data, MESSAGES.AUTH.PASSWORD_CHANGED);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getSessions = async (req, res, next) => {
+  try {
+    const data = await hotelAuthService.getMySessions(
+      req.hotelUser.sub,
+      req.hotelUser.sessionId || null
+    );
+    return sendSuccess(res, data, MESSAGES.AUTH.SESSIONS_FETCHED);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const revokeSession = async (req, res, next) => {
+  try {
+    const data = await hotelAuthService.revokeMySession(req.hotelUser.sub, req.params.sessionId);
+    if (req.hotelUser.sessionId === req.params.sessionId) {
+      res.clearCookie("hotelAdminToken", {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+      });
+    }
+    return sendSuccess(res, data, MESSAGES.AUTH.SESSION_REVOKED);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const revokeOtherSessions = async (req, res, next) => {
+  try {
+    const data = await hotelAuthService.revokeOtherMySessions(
+      req.hotelUser.sub,
+      req.hotelUser.sessionId || null
+    );
+    return sendSuccess(res, data, MESSAGES.AUTH.OTHER_SESSIONS_REVOKED);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getLoginHistory = async (req, res, next) => {
+  try {
+    const data = await hotelAuthService.getMyLoginHistory(req.hotelUser.sub, req.query);
+    return sendSuccess(res, data, MESSAGES.AUTH.LOGIN_HISTORY_FETCHED);
   } catch (error) {
     next(error);
   }

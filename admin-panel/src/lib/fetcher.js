@@ -36,6 +36,17 @@ export const verifyPasswordChangeOtp = (payload) =>
   postDataWithHeaders("hotel-admin/auth/profile/verify-password-otp", payload);
 export const changeHotelPassword = (payload) =>
   putDataWithHeaders("hotel-admin/auth/profile/change-password", payload);
+export const getMySessions = () => fetchDataWithHeaders("hotel-admin/auth/sessions");
+export const revokeMySession = (sessionId) =>
+  deleteDataWithHeaders(`hotel-admin/auth/sessions/${sessionId}`);
+export const revokeOtherMySessions = () =>
+  postDataWithHeaders("hotel-admin/auth/sessions/revoke-others", {});
+export const getMyLoginHistory = (params = {}) => {
+  const query = new URLSearchParams(params).toString();
+  return fetchDataWithHeaders(
+    query ? `hotel-admin/auth/login-history?${query}` : "hotel-admin/auth/login-history"
+  );
+};
 export const logoutHotelAdmin = () => postDataWithHeaders("hotel-admin/auth/logout", {});
 
 // Dashboard
@@ -84,3 +95,24 @@ export const sendHotelContactNewOtp = (payload) =>
 export const verifyHotelContactNewOtp = (payload) =>
   postDataWithHeaders("hotel-admin/settings/contact/verify-new-otp", payload);
 export const updateHotelSettings = (payload) => putDataWithHeaders("hotel-admin/settings", payload);
+
+// Hotel Staff Sessions & Login History (Admin)
+export const getHotelUserById = (staffId) => fetchDataWithHeaders(`hotel-admin/users/${staffId}`);
+export const getStaffLoginHistory = (staffId, params = {}) => {
+  const query = new URLSearchParams(params).toString();
+  return fetchDataWithHeaders(
+    query
+      ? `hotel-admin/users/${staffId}/login-history?${query}`
+      : `hotel-admin/users/${staffId}/login-history`
+  );
+};
+export const getHotelLoginHistory = (params = {}) => {
+  const query = new URLSearchParams(params).toString();
+  return fetchDataWithHeaders(
+    query ? `hotel-admin/users/login-history?${query}` : "hotel-admin/users/login-history"
+  );
+};
+export const getStaffSessions = (staffId) =>
+  fetchDataWithHeaders(`hotel-admin/users/${staffId}/sessions`);
+export const revokeStaffSessions = (staffId) =>
+  postDataWithHeaders(`hotel-admin/users/${staffId}/revoke-sessions`, {});

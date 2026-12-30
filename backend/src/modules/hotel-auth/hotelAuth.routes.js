@@ -131,6 +131,26 @@ router
   .all(methodNotAllowed);
 
 router
+  .route("/sessions")
+  .get(verifyHotelAdminToken, hotelAuthController.getSessions)
+  .all(methodNotAllowed);
+
+router
+  .route("/sessions/revoke-others")
+  .post(verifyHotelAdminToken, hotelAuthController.revokeOtherSessions)
+  .all(methodNotAllowed);
+
+router
+  .route("/sessions/:sessionId")
+  .delete(verifyHotelAdminToken, hotelAuthController.revokeSession)
+  .all(methodNotAllowed);
+
+router
+  .route("/login-history")
+  .get(verifyHotelAdminToken, hotelAuthController.getLoginHistory)
+  .all(methodNotAllowed);
+
+router
   .route("/logout")
   .post(verifyHotelAdminToken, hotelAuthController.logout)
   .all(methodNotAllowed);

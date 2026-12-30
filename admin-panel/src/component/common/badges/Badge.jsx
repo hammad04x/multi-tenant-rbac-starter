@@ -33,18 +33,19 @@ export function resolveBadgeVariant(status) {
 
 export default function Badge({
   children,
+  label,
   status,
   variant,
   className = "",
 }) {
-  const resolved = variant || resolveBadgeVariant(status);
+  const resolved = variant || resolveBadgeVariant(status || label);
   const style = VARIANT_CLASSES[resolved] || VARIANT_CLASSES.neutral;
 
   return (
     <span
       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium border ${style} ${className}`}
     >
-      {children ?? status}
+      {children ?? label ?? status}
     </span>
   );
 }

@@ -29,6 +29,11 @@ export const MESSAGES = {
     USER_NOT_FOUND: "User account not found",
     ACCOUNT_INACTIVE: "Your account is inactive. Please contact your administrator.",
     EMAIL_EXISTS: "An account with this email already exists",
+    SESSIONS_FETCHED: "Active sessions fetched successfully",
+    SESSION_REVOKED: "Session logged out successfully",
+    OTHER_SESSIONS_REVOKED: "All other active sessions logged out",
+    SESSION_NOT_FOUND: "Active session not found",
+    LOGIN_HISTORY_FETCHED: "Login history fetched successfully",
   },
   HOTEL: {
     LIST_FETCHED: "Hotels fetched successfully",

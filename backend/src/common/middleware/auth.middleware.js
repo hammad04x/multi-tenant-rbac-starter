@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import { sendError } from "../utils/response.js";
 import { MESSAGES } from "../constants/messages.js";
 import { getEffectiveRolePermissions } from "../utils/permission.util.js";
+import { isStaffSessionActive } from "../utils/session.util.js";
 
 const extractToken = (req, cookieName) => {
   if (req.cookies?.[cookieName]) {
@@ -14,40 +15,54 @@ const extractToken = (req, cookieName) => {
   return authHeader.split(" ")[1];
 };
 
-const verifyJwt = ({ cookieName, allowedRoles = [], requestProperty }) => (req, res, next) => {
-  const token = extractToken(req, cookieName);
+const verifyJwt =
+  ({ cookieName, allowedRoles = [], requestProperty, checkSession = false }) =>
+  async (req, res, next) => {
+    const token = extractToken(req, cookieName);
 
-  if (!token) {
-    return sendError(res, MESSAGES.AUTH.TOKEN_REQUIRED, 401);
-  }
-
-  if (!process.env.JWT_SECRET) {
-    return sendError(res, MESSAGES.COMMON.INTERNAL_ERROR, 500);
-  }
-
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-
-    if (allowedRoles.length > 0 && !allowedRoles.includes(decoded.role)) {
-      return sendError(res, MESSAGES.AUTH.UNAUTHORIZED, 403);
+    if (!token) {
+      return sendError(res, MESSAGES.AUTH.TOKEN_REQUIRED, 401);
     }
 
-    req[requestProperty] = decoded;
-    next();
-  } catch (err) {
-    res.clearCookie(cookieName, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "strict",
-    });
-
-    if (err.name === "TokenExpiredError") {
-      return sendError(res, MESSAGES.AUTH.TOKEN_EXPIRED, 401);
+    if (!process.env.JWT_SECRET) {
+      return sendError(res, MESSAGES.COMMON.INTERNAL_ERROR, 500);
     }
 
-    return sendError(res, MESSAGES.AUTH.TOKEN_INVALID, 401);
-  }
-};
+    try {
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+      if (allowedRoles.length > 0 && !allowedRoles.includes(decoded.role)) {
+        return sendError(res, MESSAGES.AUTH.UNAUTHORIZED, 403);
+      }
+
+      if (checkSession && decoded.sessionId) {
+        const active = await isStaffSessionActive(decoded.sessionId);
+        if (!active) {
+          res.clearCookie(cookieName, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "strict",
+          });
+          return sendError(res, MESSAGES.AUTH.TOKEN_EXPIRED, 401);
+        }
+      }
+
+      req[requestProperty] = decoded;
+      next();
+    } catch (err) {
+      res.clearCookie(cookieName, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+      });
+
+      if (err.name === "TokenExpiredError") {
+        return sendError(res, MESSAGES.AUTH.TOKEN_EXPIRED, 401);
+      }
+
+      return sendError(res, MESSAGES.AUTH.TOKEN_INVALID, 401);
+    }
+  };
 
 export const verifyAdminToken = verifyJwt({
   cookieName: "adminToken",
@@ -58,6 +73,7 @@ export const verifyAdminToken = verifyJwt({
 export const verifyHotelAdminToken = verifyJwt({
   cookieName: "hotelAdminToken",
   requestProperty: "hotelUser",
+  checkSession: true,
 });
 
 /**

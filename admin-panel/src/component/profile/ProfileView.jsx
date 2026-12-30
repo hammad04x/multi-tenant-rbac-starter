@@ -3,14 +3,17 @@ import {
   Building2,
   CheckCircle,
   Edit,
+  History,
   Lock,
   Mail,
+  Monitor,
   Phone,
   Shield,
   Upload,
   User,
 } from "@/component/common/icons";
 import {
+  AnimatedTabs,
   Badge,
   Button,
   Card,
@@ -30,6 +33,8 @@ import {
 } from "@/lib/fetcher";
 import { toast } from "@/lib/toast";
 import ChangePasswordModal from "./modals/ChangePasswordModal";
+import ActiveSessionsTab from "./tabs/ActiveSessionsTab";
+import MyLoginHistoryTab from "./tabs/MyLoginHistoryTab";
 
 const getInitials = (name = "") =>
   name
@@ -53,6 +58,7 @@ function ProfileDetailItem({ icon: Icon, label, value }) {
 
 export default function ProfileView() {
   const { admin, updateUser } = useAuth();
+  const [activeTab, setActiveTab] = useState("profile");
   const [isEditing, setIsEditing] = useState(false);
   const [form, setForm] = useState({
     name: admin?.name || "",
@@ -375,29 +381,47 @@ export default function ProfileView() {
     <div className="space-y-5 w-full min-w-0">
       <SectionHeading
         title="My Profile"
-        description="View your account & staff details, update profile info, or change your password."
+        description="View your account details, manage active device sessions, and review login history."
         action={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Button
-              text="Change Password"
-              variant="outline"
-              size="sm"
-              leftIcon={<Lock size={14} />}
-              onClick={() => setPasswordModalOpen(true)}
-            />
-            {!isEditing && (
+          activeTab === "profile" ? (
+            <div className="flex flex-wrap items-center gap-2.5">
               <Button
-                text="Edit Profile"
-                variant="primary"
+                text="Change Password"
+                variant="outline"
                 size="sm"
-                leftIcon={<Edit size={14} />}
-                onClick={startEditing}
+                leftIcon={<Lock size={14} />}
+                onClick={() => setPasswordModalOpen(true)}
               />
-            )}
-          </div>
+              {!isEditing && (
+                <Button
+                  text="Edit Profile"
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Edit size={14} />}
+                  onClick={startEditing}
+                />
+              )}
+            </div>
+          ) : null
         }
       />
 
+      <Card padding="sm">
+        <AnimatedTabs
+          activeTab={activeTab}
+          tabs={[
+            { id: "profile", label: "Profile Details", icon: <User size={15} /> },
+            { id: "sessions", label: "Active Sessions", icon: <Monitor size={15} /> },
+            { id: "history", label: "Login History", icon: <History size={15} /> },
+          ]}
+          onChange={(next) => {
+            setActiveTab(next);
+            if (next !== "profile") setIsEditing(false);
+          }}
+        />
+      </Card>
+
+      {activeTab === "profile" && (
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-border-subtle">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -625,6 +649,11 @@ export default function ProfileView() {
           </form>
         )}
       </Card>
+      )}
+
+      {activeTab === "sessions" && <ActiveSessionsTab />}
+
+      {activeTab === "history" && <MyLoginHistoryTab />}
 
       <ContactVerifyModal
         isOpen={otpModal.isOpen}

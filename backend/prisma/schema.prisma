@@ -57,6 +57,8 @@ model Hotel {
 
   staff           HotelStaff[]
   rolePermissions RolePermission[]
+  sessions        UserSession[]
+  loginHistories  LoginHistory[]
 
   // 7 Standard Audit Fields
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -188,7 +190,61 @@ model HotelStaff {
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
   deletedBy String?   @map("deleted_by")
 
+  sessions       UserSession[]
+  loginHistories LoginHistory[]
+
   @@unique([hotelId, employeeCode])
   @@index([hotelId, isDeleted, createdAt])
   @@map("hotel_staff")
+}
+
+// ==========================================
+// 7. USER SESSIONS (Device & Session Management)
+// ==========================================
+model UserSession {
+  id            String    @id @default(uuid())
+  staffId       String    @map("staff_id")
+  staff         HotelStaff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  hotelId       String    @map("hotel_id")
+  hotel         Hotel     @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  device        String?
+  browser       String?
+  os            String?
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  isActive      Boolean   @default(true) @map("is_active")
+  lastActiveAt  DateTime  @default(now()) @map("last_active_at") @db.Timestamptz(6)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason String?   @map("revoked_reason")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([staffId, isActive, expiresAt])
+  @@index([hotelId, isActive])
+  @@map("user_sessions")
+}
+
+// ==========================================
+// 8. LOGIN HISTORY (Audit Trail for Success & Failed Attempts)
+// ==========================================
+model LoginHistory {
+  id            String      @id @default(uuid())
+  hotelId       String?     @map("hotel_id")
+  hotel         Hotel?      @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  staffId       String?     @map("staff_id")
+  staff         HotelStaff? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  identifier    String
+  status        String      // "SUCCESS" | "FAILED"
+  failureReason String?     @map("failure_reason")
+  device        String?
+  browser       String?
+  os            String?
+  ipAddress     String?     @map("ip_address")
+  userAgent     String?     @map("user_agent")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([hotelId, createdAt])
+  @@index([staffId, createdAt])
+  @@index([hotelId, status, createdAt])
+  @@map("login_histories")
 }
